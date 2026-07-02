@@ -1,0 +1,6 @@
+flask>=3.0
+pikepdf>=9.0
+PyMuPDF>=1.24
+Pillow>=10.0
+numpy>=1.24
+opencv-python-headless>=4.8  # content-aware ("smart") bleed fill

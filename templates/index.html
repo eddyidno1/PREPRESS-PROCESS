@@ -1,0 +1,941 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Prepress Process</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <main class="wrap">
+    <h1>Prepress Process</h1>
+    <p class="sub">A little suite of prepress tools in one place.</p>
+
+    <div class="tabs" role="tablist">
+      <button class="tab active" data-tab="spot" role="tab">Remove Colors</button>
+      <button class="tab" data-tab="split" role="tab">Split Booklet</button>
+      <button class="tab" data-tab="bleed" role="tab">Add Bleed</button>
+      <button class="tab" data-tab="preflight" role="tab">Preflight</button>
+      <button class="tab" data-tab="cmyk" role="tab">RGB → CMYK</button>
+      <button class="tab" data-tab="scale" role="tab">Scale to Size</button>
+      <button class="tab" data-tab="sep" role="tab">Separations</button>
+    </div>
+
+    <!-- ============================ REMOVE COLORS ============================ -->
+    <section id="panel-spot" class="panel active">
+      <p class="sub">Strip spot plates (PERF LINE, HOLE PUNCH, DIE CUT, …) or CMYK process
+        colours from a PDF.</p>
+
+      <!-- Step 1: upload -->
+      <div id="spotUpload" class="card">
+        <label id="spotDrop" class="drop" for="spotFile">
+          <strong>Drop a PDF here</strong>
+          <span>or click to choose a file</span>
+          <em id="spotFname"></em>
+        </label>
+        <input id="spotFile" type="file" accept="application/pdf,.pdf" hidden>
+        <button id="spotOpen" type="button" disabled>Open PDF</button>
+      </div>
+
+      <div id="spotError" class="error" style="display:none;"></div>
+
+      <!-- Step 2: review (plates + preview) -->
+      <div id="spotReview" style="display:none;">
+        <p class="sub" id="spotReviewName"></p>
+        <div class="cols">
+          <section class="card">
+            <form id="spotForm">
+              <p class="label">Spot plates found in this PDF:</p>
+              <ul class="plates" id="spotPlates"></ul>
+              <p class="empty small" id="spotNoPlates" style="display:none;">
+                No spot (Separation/DeviceN) plates in this PDF.</p>
+
+              <p class="label" style="margin-top:18px;">Process colours (CMYK):</p>
+              <ul class="plates">
+                {% for letter, label in cmyk %}
+                <li>
+                  <label><input type="checkbox" name="channels" value="{{ letter }}">
+                    <span class="swatch sw-{{ letter }}"></span> {{ label }}</label>
+                </li>
+                {% endfor %}
+              </ul>
+
+              <button type="submit" id="spotGo">Remove selected</button>
+
+              <div id="spotProgress" class="progress-wrap" style="display:none;">
+                <div class="progress"><div class="progress-bar" id="spotBar"></div></div>
+                <div class="progress-meta">
+                  <span id="spotStage">Processing…</span>
+                  <span id="spotPct">0%</span>
+                </div>
+              </div>
+            </form>
+          </section>
+
+          <section class="card preview">
+            <div class="pagebar">
+              <span class="label">Preview</span>
+              <span class="pager" id="spotPagerWrap">
+                Page
+                <input id="spotPageNum" type="number" min="1" value="1">
+                of <span id="spotPageCount">1</span>
+              </span>
+            </div>
+            <div class="imgwrap">
+              <img id="spotImg" alt="page preview">
+            </div>
+          </section>
+        </div>
+        <p class="back"><a href="#" id="spotStartOver">← Start over</a></p>
+      </div>
+
+      <!-- Step 3: result (before/after) -->
+      <div id="spotResult" style="display:none;">
+        <div class="card summary">
+          <div id="spotSummary"></div>
+          <a class="btn primary" id="spotDownload" href="#">Download cleaned PDF</a>
+          <span class="dlname" id="spotDlName"></span>
+        </div>
+
+        <div class="pagebar standalone">
+          <span class="label">Before / after</span>
+          <span class="pager">
+            Page
+            <input id="spotResPageNum" type="number" min="1" value="1">
+            of <span id="spotResPageCount">1</span>
+          </span>
+        </div>
+
+        <div class="cols">
+          <section class="card preview">
+            <p class="label center">Before</p>
+            <div class="imgwrap"><img id="spotImgBefore" alt="before"></div>
+          </section>
+          <section class="card preview">
+            <p class="label center">After</p>
+            <div class="imgwrap"><img id="spotImgAfter" alt="after"></div>
+          </section>
+        </div>
+        <p class="back"><a href="#" id="spotAnother">← Clean another PDF</a></p>
+      </div>
+    </section>
+
+    <!-- ============================ SPLIT BOOKLET ============================ -->
+    <section id="panel-split" class="panel">
+      <p class="sub">Turn a reader-spread PDF (single covers, facing-page spreads inside) into an
+        all-single-page, print-ready PDF — keeping bleed and adding trim marks on the cut edge.</p>
+
+      <form id="splitForm">
+        <div class="card">
+          <label class="drop" id="splitDrop" for="splitFile">
+            <strong>Drop a PDF here</strong>
+            <span>or click to choose a file</span>
+            <em id="splitFname"></em>
+          </label>
+          <input type="file" id="splitFile" name="file" accept="application/pdf,.pdf" hidden>
+
+          <details>
+            <summary>Trim-mark options (fallback only — gutter marks normally copy the file's own marks)</summary>
+            <div class="grid">
+              <div>
+                <label class="fld">Mark length (mm)</label>
+                <input type="number" name="mark_length_mm" value="5" step="0.5" min="1">
+              </div>
+              <div>
+                <label class="fld">Gap from trim (mm, blank = use bleed)</label>
+                <input type="number" name="mark_gap_mm" placeholder="bleed" step="0.5" min="0">
+              </div>
+              <div>
+                <label class="fld">Line width (pt)</label>
+                <input type="number" name="mark_line_width_pt" value="0.25" step="0.05" min="0.05">
+              </div>
+              <div>
+                <label class="fld">Mark color</label>
+                <select name="mark_color">
+                  <option value="registration">Registration (all plates)</option>
+                  <option value="black">Black only (K)</option>
+                </select>
+              </div>
+            </div>
+            <div class="hint">By default the gutter marks are copied from the file's own corner marks
+              (matching length, weight and bleed marks); these settings only apply if none can be
+              detected. The original outer marks are always preserved as-is.</div>
+          </details>
+
+          <div class="row">
+            <button type="button" class="ghost" id="splitInspect" disabled>Inspect</button>
+            <button type="submit" class="primary" id="splitProcess" disabled>Split &amp; Download</button>
+          </div>
+          <div id="splitStatus"></div>
+        </div>
+      </form>
+    </section>
+
+    <!-- ============================== ADD BLEED ============================== -->
+    <section id="panel-bleed" class="panel">
+      <p class="sub">Add crop/trim marks to every page, plus a 5 mm bleed to artwork exported
+        with none (filled by mirroring the edge artwork outward). Pages that already have bleed
+        keep their artwork and bleed and just get trim marks added.</p>
+
+      <form id="bleedForm">
+        <div class="card">
+          <label class="drop" id="bleedDrop" for="bleedFile">
+            <strong>Drop a PDF here</strong>
+            <span>or click to choose a file</span>
+            <em id="bleedFname"></em>
+          </label>
+          <input type="file" id="bleedFile" name="file" accept="application/pdf,.pdf" hidden>
+
+          <details>
+            <summary>Bleed &amp; trim-mark options</summary>
+            <div class="grid">
+              <div>
+                <label class="fld">Bleed fill</label>
+                <select name="fill_mode">
+                  <option value="mirror">Mirror edge (fast, vector-safe)</option>
+                  <option value="smart">Content-aware (smart, rasterizes)</option>
+                </select>
+              </div>
+              <div>
+                <label class="fld">Bleed (mm, all sides)</label>
+                <input type="number" name="bleed_mm" value="5" step="0.5" min="0">
+              </div>
+              <div>
+                <label class="fld">Mark length (mm)</label>
+                <input type="number" name="mark_length_mm" value="5" step="0.5" min="1">
+              </div>
+              <div>
+                <label class="fld">Mark offset from trim (mm)</label>
+                <input type="number" name="mark_gap_mm" value="2.5" step="0.5" min="0">
+              </div>
+              <div>
+                <label class="fld">Line width (pt)</label>
+                <input type="number" name="mark_line_width_pt" value="0.25" step="0.05" min="0.05">
+              </div>
+              <div>
+                <label class="fld">Mark color</label>
+                <select name="mark_color">
+                  <option value="registration">Registration (all plates)</option>
+                  <option value="black">Black only (K)</option>
+                </select>
+              </div>
+            </div>
+            <div class="hint">Every page gets trim marks. "Mirror edge" reflects the artwork
+              outward and keeps everything vector/CMYK. "Content-aware" inpaints the bleed from the
+              image content (better for tricky edges) but rasterizes the bleed to a CMYK image;
+              the printed trim area stays vector, and it falls back to mirror on vector/text or
+              rotated pages. A page counts as "already has bleed" when its MediaBox/BleedBox extends
+              beyond its TrimBox — those keep their artwork and bleed and only get marks added.</div>
+          </details>
+
+          <div class="row">
+            <button type="button" class="ghost" id="bleedInspect" disabled>Inspect</button>
+            <button type="submit" class="primary" id="bleedProcess" disabled>Add Bleed &amp; Download</button>
+          </div>
+          <div id="bleedStatus"></div>
+        </div>
+      </form>
+    </section>
+
+    <!-- ============================== PREFLIGHT ============================== -->
+    <section id="panel-preflight" class="panel">
+      <p class="sub">Check a PDF for common print problems — RGB colour, spot plates, low-resolution
+        images, non-embedded fonts, missing bleed and inconsistent page sizes. Nothing is changed.</p>
+
+      <form id="pfForm">
+        <div class="card">
+          <label class="drop" id="pfDrop" for="pfFile">
+            <strong>Drop a PDF here</strong>
+            <span>or click to choose a file</span>
+            <em id="pfFname"></em>
+          </label>
+          <input type="file" id="pfFile" name="file" accept="application/pdf,.pdf" hidden>
+          <div class="row">
+            <button type="submit" class="primary" id="pfBtn" disabled>Run preflight</button>
+          </div>
+          <div id="pfStatus"></div>
+        </div>
+      </form>
+    </section>
+
+    <!-- ============================== RGB → CMYK ============================= -->
+    <section id="panel-cmyk" class="panel">
+      <p class="sub">Convert RGB colours and images to CMYK (ICC / US Web Coated SWOP), so nothing
+        reaches plate as RGB. CMYK, spot and gray content is left untouched.</p>
+
+      <form id="cmykForm">
+        <div class="card">
+          <label class="drop" id="cmykDrop" for="cmykFile">
+            <strong>Drop a PDF here</strong>
+            <span>or click to choose a file</span>
+            <em id="cmykFname"></em>
+          </label>
+          <input type="file" id="cmykFile" name="file" accept="application/pdf,.pdf" hidden>
+          <div class="row">
+            <button type="submit" class="primary" id="cmykBtn" disabled>Convert &amp; Download</button>
+          </div>
+          <div id="cmykStatus"></div>
+        </div>
+      </form>
+    </section>
+
+    <!-- ============================= SCALE TO SIZE =========================== -->
+    <section id="panel-scale" class="panel">
+      <p class="sub">Resize every page — by a percentage, or to a target trim size (mm) —
+        keeping the artwork vector/CMYK and rescaling all page boxes (Media/Trim/Bleed/Crop)
+        together so nothing goes out of register.</p>
+
+      <form id="scaleForm">
+        <div class="card">
+          <label class="drop" id="scaleDrop" for="scaleFile">
+            <strong>Drop a PDF here</strong>
+            <span>or click to choose a file</span>
+            <em id="scaleFname"></em>
+          </label>
+          <input type="file" id="scaleFile" name="file" accept="application/pdf,.pdf" hidden>
+
+          <div class="grid">
+            <div>
+              <label class="fld">Scale by</label>
+              <select name="mode" id="scaleMode">
+                <option value="percent">Percentage</option>
+                <option value="target">Target trim size</option>
+              </select>
+            </div>
+            <div class="scale-percent">
+              <label class="fld">Percent (%)</label>
+              <input type="number" name="percent" value="100" step="1" min="1">
+            </div>
+            <div class="scale-target" style="display:none;">
+              <label class="fld">Target width (mm, blank = auto)</label>
+              <input type="number" name="target_w_mm" step="0.5" min="0" placeholder="auto">
+            </div>
+            <div class="scale-target" style="display:none;">
+              <label class="fld">Target height (mm, blank = auto)</label>
+              <input type="number" name="target_h_mm" step="0.5" min="0" placeholder="auto">
+            </div>
+            <div class="scale-target" style="display:none;">
+              <label class="fld">Proportions</label>
+              <select name="keep_aspect">
+                <option value="1">Keep proportions (fit)</option>
+                <option value="0">Stretch to exact size</option>
+              </select>
+            </div>
+          </div>
+          <div class="hint">Percentage scales every page uniformly. Target size scales each page so
+            its trim box reaches the target — "keep proportions" scales uniformly to fit (leave one
+            dimension blank to scale by the other), "stretch" hits the exact width and height even if
+            that changes the aspect ratio.</div>
+
+          <div class="row">
+            <button type="button" class="ghost" id="scaleInspect" disabled>Inspect</button>
+            <button type="submit" class="primary" id="scaleProcess" disabled>Scale &amp; Download</button>
+          </div>
+          <div id="scaleStatus"></div>
+        </div>
+      </form>
+    </section>
+
+    <!-- ============================= SEPARATIONS ============================= -->
+    <section id="panel-sep" class="panel">
+      <p class="sub">Preview each printing plate on its own — the process plates (Cyan, Magenta,
+        Yellow, Black) and every named spot plate — then download them as real vector PDFs.
+        Each plate is the whole document with only that ink kept (identical to Remove Colors on
+        the other channels), so it stays full-resolution vector/CMYK — exactly as Adobe Acrobat's
+        Output Preview shows that single plate. The thumbnails are just a low-res preview.</p>
+
+      <div id="sepUpload" class="card">
+        <label id="sepDrop" class="drop" for="sepFile">
+          <strong>Drop a PDF here</strong>
+          <span>or click to choose a file</span>
+          <em id="sepFname"></em>
+        </label>
+        <input id="sepFile" type="file" accept="application/pdf,.pdf" hidden>
+        <button id="sepOpen" type="button" disabled>Open PDF</button>
+      </div>
+
+      <div id="sepError" class="error" style="display:none;"></div>
+
+      <div id="sepReview" style="display:none;">
+        <div class="pagebar standalone">
+          <span class="label" id="sepReviewName">Plates</span>
+          <span class="pager">
+            Page
+            <input id="sepPageNum" type="number" min="1" value="1">
+            of <span id="sepPageCount">1</span>
+          </span>
+          <a class="btn primary" id="sepAll" href="#">Download all plates (PDF)</a>
+        </div>
+        <div class="plate-grid" id="sepGrid"></div>
+        <p class="back"><a href="#" id="sepStartOver">← Start over</a></p>
+      </div>
+    </section>
+  </main>
+
+  <script>
+  // ----------------------------- Tabs ----------------------------- //
+  document.querySelectorAll('.tab').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
+      document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+      btn.classList.add('active');
+      document.getElementById('panel-' + btn.dataset.tab).classList.add('active');
+    });
+  });
+
+  // -------- Shared: turn a click-label drop zone into drag/drop -------- //
+  function wireDrop(drop, input, onFile) {
+    input.addEventListener('change', () => { if (input.files[0]) onFile(input.files[0]); });
+    ['dragover', 'dragenter'].forEach(e =>
+      drop.addEventListener(e, ev => { ev.preventDefault(); drop.classList.add('over'); }));
+    ['dragleave', 'drop'].forEach(e =>
+      drop.addEventListener(e, ev => { ev.preventDefault(); drop.classList.remove('over'); }));
+    drop.addEventListener('drop', ev => {
+      const f = ev.dataTransfer.files[0];
+      if (f) { input.files = ev.dataTransfer.files; onFile(f); }
+    });
+  }
+
+  // ========================= REMOVE COLORS ========================= //
+  (function () {
+    const fileInput = document.getElementById('spotFile');
+    const drop = document.getElementById('spotDrop');
+    const fname = document.getElementById('spotFname');
+    const openBtn = document.getElementById('spotOpen');
+    const errorBox = document.getElementById('spotError');
+
+    const uploadCard = document.getElementById('spotUpload');
+    const review = document.getElementById('spotReview');
+    const result = document.getElementById('spotResult');
+
+    const reviewName = document.getElementById('spotReviewName');
+    const platesUl = document.getElementById('spotPlates');
+    const noPlates = document.getElementById('spotNoPlates');
+    const form = document.getElementById('spotForm');
+    const goBtn = document.getElementById('spotGo');
+    const progressWrap = document.getElementById('spotProgress');
+    const bar = document.getElementById('spotBar');
+    const stageEl = document.getElementById('spotStage');
+    const pctEl = document.getElementById('spotPct');
+    const img = document.getElementById('spotImg');
+    const pageNum = document.getElementById('spotPageNum');
+    const pageCount = document.getElementById('spotPageCount');
+
+    const summary = document.getElementById('spotSummary');
+    const dlLink = document.getElementById('spotDownload');
+    const dlName = document.getElementById('spotDlName');
+    const imgBefore = document.getElementById('spotImgBefore');
+    const imgAfter = document.getElementById('spotImgAfter');
+    const resPageNum = document.getElementById('spotResPageNum');
+    const resPageCount = document.getElementById('spotResPageCount');
+
+    let token = null;
+
+    function showError(msg) {
+      errorBox.textContent = msg;
+      errorBox.style.display = msg ? 'block' : 'none';
+    }
+    function reset() {
+      token = null;
+      fileInput.value = '';
+      fname.textContent = '';
+      openBtn.disabled = true;
+      showError('');
+      uploadCard.style.display = '';
+      review.style.display = 'none';
+      result.style.display = 'none';
+    }
+
+    wireDrop(drop, fileInput, f => { fname.textContent = f.name; openBtn.disabled = false; });
+
+    openBtn.addEventListener('click', async () => {
+      if (!fileInput.files[0]) return;
+      showError('');
+      openBtn.disabled = true; openBtn.textContent = 'Reading PDF…';
+      const fd = new FormData(); fd.append('pdf', fileInput.files[0]);
+      try {
+        const r = await fetch('/spot/upload', { method: 'POST', body: fd });
+        const j = await r.json();
+        if (!r.ok) { showError(j.error || 'Upload failed.'); return; }
+        token = j.token;
+        reviewName.textContent = j.name;
+        // plates
+        platesUl.innerHTML = '';
+        if (j.plates.length) {
+          noPlates.style.display = 'none';
+          j.plates.forEach(p => {
+            const li = document.createElement('li');
+            const label = document.createElement('label');
+            const cb = document.createElement('input');
+            cb.type = 'checkbox'; cb.name = 'plates'; cb.value = p;
+            label.appendChild(cb);
+            label.appendChild(document.createTextNode(' ' + p));
+            li.appendChild(label);
+            platesUl.appendChild(li);
+          });
+        } else {
+          noPlates.style.display = 'block';
+        }
+        // uncheck CMYK boxes from any prior run
+        form.querySelectorAll('input[name="channels"]').forEach(cb => cb.checked = false);
+        pageCount.textContent = j.page_count;
+        pageNum.value = 1; pageNum.max = j.page_count;
+        if (j.before_url) img.src = j.before_url;
+        uploadCard.style.display = 'none';
+        review.style.display = '';
+        result.style.display = 'none';
+      } catch (err) {
+        showError(String(err));
+      } finally {
+        openBtn.textContent = 'Open PDF'; openBtn.disabled = false;
+      }
+    });
+
+    pageNum.addEventListener('change', async () => {
+      if (!token) return;
+      const r = await fetch(`/spot/preview?token=${token}&stage=before&page=${pageNum.value}`);
+      const j = await r.json();
+      if (j.ok) img.src = j.url;
+    });
+
+    function setProgress(pct, stage) {
+      const p = Math.max(0, Math.min(100, pct || 0));
+      bar.style.width = p + '%';
+      pctEl.textContent = Math.round(p) + '%';
+      if (stage) stageEl.textContent = stage;
+    }
+    function startProcessingUI() {
+      goBtn.disabled = true; goBtn.textContent = 'Removing…';
+      progressWrap.style.display = 'block';
+      setProgress(0, 'Starting…');
+    }
+    function stopProcessingUI() {
+      goBtn.disabled = false; goBtn.textContent = 'Remove selected';
+      progressWrap.style.display = 'none';
+    }
+    function renderResult(j) {
+      let html = '';
+      if (j.matched.length) html += `<p><strong>Spot plates removed:</strong> ${j.matched.join(', ')}</p>`;
+      if (j.channels.length) html += `<p><strong>Process colours removed:</strong> ${j.channels.join(', ')}</p>`;
+      html += `<p><strong>Content operations changed:</strong> ${j.ops}</p>`;
+      if (j.matched.length) html += `<p><strong>Other spot plates left intact:</strong> ${j.others.length ? j.others.join(', ') : 'none'}</p>`;
+      summary.innerHTML = html;
+      dlLink.href = j.download_url;
+      dlName.textContent = j.download_name;
+      resPageCount.textContent = j.page_count;
+      resPageNum.value = j.page; resPageNum.max = j.page_count;
+      if (j.before_url) imgBefore.src = j.before_url;
+      if (j.after_url) imgAfter.src = j.after_url;
+      review.style.display = 'none';
+      result.style.display = '';
+    }
+
+    async function pollProgress() {
+      if (!token) return;
+      let j;
+      try {
+        const r = await fetch(`/spot/progress?token=${token}`);
+        j = await r.json();
+        if (!r.ok) { showError(j.error || 'Lost track of processing.'); stopProcessingUI(); return; }
+      } catch (err) {
+        // transient network hiccup while the server is busy — keep polling
+        setTimeout(pollProgress, 600);
+        return;
+      }
+      setProgress(j.pct, j.stage);
+      if (j.done) {
+        if (j.error) { showError(j.error); stopProcessingUI(); return; }
+        renderResult(j.result);
+        stopProcessingUI();
+        return;
+      }
+      setTimeout(pollProgress, 400);
+    }
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!token) return;
+      showError('');
+      startProcessingUI();
+      const fd = new FormData(form);
+      fd.append('token', token);
+      fd.append('page', pageNum.value);
+      try {
+        const r = await fetch('/spot/process', { method: 'POST', body: fd });
+        const j = await r.json();
+        if (!r.ok) { showError(j.error || 'Processing failed.'); stopProcessingUI(); return; }
+        pollProgress();
+      } catch (err) {
+        showError(String(err));
+        stopProcessingUI();
+      }
+    });
+
+    resPageNum.addEventListener('change', async () => {
+      if (!token) return;
+      for (const [stage, el] of [['before', imgBefore], ['after', imgAfter]]) {
+        const r = await fetch(`/spot/preview?token=${token}&stage=${stage}&page=${resPageNum.value}`);
+        const j = await r.json();
+        if (j.ok) el.src = j.url;
+      }
+    });
+
+    document.getElementById('spotStartOver').addEventListener('click', e => { e.preventDefault(); reset(); });
+    document.getElementById('spotAnother').addEventListener('click', e => { e.preventDefault(); reset(); });
+  })();
+
+  // ========================= SPLIT BOOKLET ========================= //
+  (function () {
+    const form = document.getElementById('splitForm');
+    const fileInput = document.getElementById('splitFile');
+    const drop = document.getElementById('splitDrop');
+    const fname = document.getElementById('splitFname');
+    const inspectBtn = document.getElementById('splitInspect');
+    const processBtn = document.getElementById('splitProcess');
+    const statusEl = document.getElementById('splitStatus');
+
+    wireDrop(drop, fileInput, f => {
+      fname.textContent = f.name + '  (' + (f.size / 1048576).toFixed(1) + ' MB)';
+      inspectBtn.disabled = false;
+      processBtn.disabled = false;
+      statusEl.innerHTML = '';
+    });
+
+    inspectBtn.addEventListener('click', async () => {
+      if (!fileInput.files[0]) return;
+      statusEl.innerHTML = 'Inspecting…';
+      const fd = new FormData(); fd.append('file', fileInput.files[0]);
+      try {
+        const r = await fetch('/split/inspect', { method: 'POST', body: fd });
+        const j = await r.json();
+        if (!r.ok) { statusEl.innerHTML = '<span class="err">' + j.error + '</span>'; return; }
+        let rows = j.pages.map(p =>
+          `<tr><td>${p.page}</td><td><span class="tag ${p.kind}">${p.kind}</span></td>` +
+          `<td>${p.trim_w_mm} × ${p.trim_h_mm} mm</td></tr>`).join('');
+        let warn = j.warnings.length ? '<div class="warn">⚠ ' + j.warnings.join('<br>⚠ ') + '</div>' : '';
+        statusEl.innerHTML =
+          `<div>Single page trim width detected: <b>${j.single_trim_w_mm} mm</b>. ` +
+          `Output will have <b>${j.output_page_count}</b> pages.</div>` +
+          `<table><tr><th>Page</th><th>Type</th><th>Trim size</th></tr>${rows}</table>${warn}`;
+      } catch (err) { statusEl.innerHTML = '<span class="err">' + err + '</span>'; }
+    });
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!fileInput.files[0]) return;
+      processBtn.disabled = true; processBtn.textContent = 'Processing…';
+      statusEl.innerHTML = 'Splitting and preparing your download…';
+      const fd = new FormData(form);
+      try {
+        const r = await fetch('/split/process', { method: 'POST', body: fd });
+        if (!r.ok) {
+          const j = await r.json().catch(() => ({ error: 'Unknown error' }));
+          statusEl.innerHTML = '<span class="err">' + (j.error || 'Failed') + '</span>';
+        } else {
+          const blob = await r.blob();
+          const cd = r.headers.get('Content-Disposition') || '';
+          const m = cd.match(/filename="?([^"]+)"?/);
+          const name = m ? m[1] : 'output_singles.pdf';
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a'); a.href = url; a.download = name; a.click();
+          URL.revokeObjectURL(url);
+          statusEl.innerHTML = '✅ Done — your download (<b>' + name + '</b>) should have started.';
+        }
+      } catch (err) { statusEl.innerHTML = '<span class="err">' + err + '</span>'; }
+      processBtn.disabled = false; processBtn.textContent = 'Split & Download';
+    });
+  })();
+
+  // ========================== ADD BLEED ========================== //
+  (function () {
+    const form = document.getElementById('bleedForm');
+    const fileInput = document.getElementById('bleedFile');
+    const drop = document.getElementById('bleedDrop');
+    const fname = document.getElementById('bleedFname');
+    const inspectBtn = document.getElementById('bleedInspect');
+    const processBtn = document.getElementById('bleedProcess');
+    const statusEl = document.getElementById('bleedStatus');
+
+    wireDrop(drop, fileInput, f => {
+      fname.textContent = f.name + '  (' + (f.size / 1048576).toFixed(1) + ' MB)';
+      inspectBtn.disabled = false;
+      processBtn.disabled = false;
+      statusEl.innerHTML = '';
+    });
+
+    inspectBtn.addEventListener('click', async () => {
+      if (!fileInput.files[0]) return;
+      statusEl.innerHTML = 'Inspecting…';
+      const fd = new FormData(form);
+      try {
+        const r = await fetch('/bleed/inspect', { method: 'POST', body: fd });
+        const j = await r.json();
+        if (!r.ok) { statusEl.innerHTML = '<span class="err">' + j.error + '</span>'; return; }
+        let rows = j.pages.map(p =>
+          `<tr><td>${p.page}</td><td><span class="tag ${p.kind}">` +
+          `${p.kind === 'no-bleed' ? 'add bleed + marks' : 'add marks'}</span></td>` +
+          `<td>${p.trim_w_mm} × ${p.trim_h_mm} mm</td>` +
+          `<td>${p.out_w_mm} × ${p.out_h_mm} mm</td></tr>`).join('');
+        let warn = j.warnings.length ? '<div class="warn">⚠ ' + j.warnings.join('<br>⚠ ') + '</div>' : '';
+        statusEl.innerHTML =
+          `<div>Trim marks added to all <b>${j.output_page_count}</b> page(s); ` +
+          `5 mm bleed added to <b>${j.added}</b> that had none.</div>` +
+          `<table><tr><th>Page</th><th>Action</th><th>Trim size</th><th>New size</th></tr>${rows}</table>${warn}`;
+      } catch (err) { statusEl.innerHTML = '<span class="err">' + err + '</span>'; }
+    });
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!fileInput.files[0]) return;
+      processBtn.disabled = true; processBtn.textContent = 'Processing…';
+      statusEl.innerHTML = 'Adding bleed and preparing your download…';
+      const fd = new FormData(form);
+      try {
+        const r = await fetch('/bleed/process', { method: 'POST', body: fd });
+        if (!r.ok) {
+          const j = await r.json().catch(() => ({ error: 'Unknown error' }));
+          statusEl.innerHTML = '<span class="err">' + (j.error || 'Failed') + '</span>';
+        } else {
+          const blob = await r.blob();
+          const cd = r.headers.get('Content-Disposition') || '';
+          const m = cd.match(/filename="?([^"]+)"?/);
+          const name = m ? m[1] : 'output_bleed.pdf';
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a'); a.href = url; a.download = name; a.click();
+          URL.revokeObjectURL(url);
+          statusEl.innerHTML = '✅ Done — your download (<b>' + name + '</b>) should have started.';
+        }
+      } catch (err) { statusEl.innerHTML = '<span class="err">' + err + '</span>'; }
+      processBtn.disabled = false; processBtn.textContent = 'Add Bleed & Download';
+    });
+  })();
+
+  // ============================ PREFLIGHT ============================ //
+  (function () {
+    const form = document.getElementById('pfForm');
+    const fileInput = document.getElementById('pfFile');
+    const drop = document.getElementById('pfDrop');
+    const fname = document.getElementById('pfFname');
+    const btn = document.getElementById('pfBtn');
+    const statusEl = document.getElementById('pfStatus');
+
+    wireDrop(drop, fileInput, f => {
+      fname.textContent = f.name + '  (' + (f.size / 1048576).toFixed(1) + ' MB)';
+      btn.disabled = false; statusEl.innerHTML = '';
+    });
+
+    function esc(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!fileInput.files[0]) return;
+      btn.disabled = true; btn.textContent = 'Checking…';
+      statusEl.innerHTML = 'Running preflight…';
+      const fd = new FormData(); fd.append('file', fileInput.files[0]);
+      try {
+        const r = await fetch('/preflight/run', { method: 'POST', body: fd });
+        const j = await r.json();
+        if (!r.ok) { statusEl.innerHTML = '<span class="err">' + (j.error || 'Failed') + '</span>'; return; }
+        const s = j.summary;
+        const head = `<div><b>${j.pages}</b> page(s) — ` +
+          `${s.fail} fail, ${s.warn} warn, ${s.info} info, ${s.pass} pass</div>`;
+        const rows = j.checks.map(c =>
+          `<div class="check"><span class="badge ${c.status}">${c.status}</span>` +
+          `<div class="body"><b>${esc(c.label)}</b><div class="detail">${esc(c.detail)}</div></div></div>`
+        ).join('');
+        statusEl.innerHTML = head + '<div class="checks">' + rows + '</div>';
+      } catch (err) { statusEl.innerHTML = '<span class="err">' + err + '</span>'; }
+      btn.disabled = false; btn.textContent = 'Run preflight';
+    });
+  })();
+
+  // ============================ RGB → CMYK ============================ //
+  (function () {
+    const form = document.getElementById('cmykForm');
+    const fileInput = document.getElementById('cmykFile');
+    const drop = document.getElementById('cmykDrop');
+    const fname = document.getElementById('cmykFname');
+    const btn = document.getElementById('cmykBtn');
+    const statusEl = document.getElementById('cmykStatus');
+
+    wireDrop(drop, fileInput, f => {
+      fname.textContent = f.name + '  (' + (f.size / 1048576).toFixed(1) + ' MB)';
+      btn.disabled = false; statusEl.innerHTML = '';
+    });
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!fileInput.files[0]) return;
+      btn.disabled = true; btn.textContent = 'Converting…';
+      statusEl.innerHTML = 'Converting to CMYK…';
+      const fd = new FormData(); fd.append('file', fileInput.files[0]);
+      try {
+        const r = await fetch('/cmyk/convert', { method: 'POST', body: fd });
+        if (!r.ok) {
+          const j = await r.json().catch(() => ({ error: 'Unknown error' }));
+          statusEl.innerHTML = '<span class="err">' + (j.error || 'Failed') + '</span>';
+        } else {
+          const summary = r.headers.get('X-Convert-Summary') || '';
+          const blob = await r.blob();
+          const cd = r.headers.get('Content-Disposition') || '';
+          const m = cd.match(/filename="?([^"]+)"?/);
+          const name = m ? m[1] : 'output_CMYK.pdf';
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a'); a.href = url; a.download = name; a.click();
+          URL.revokeObjectURL(url);
+          statusEl.innerHTML = '✅ Done — <b>' + name + '</b> downloaded.' +
+            (summary ? '<div class="detail">' + summary + '</div>' : '');
+        }
+      } catch (err) { statusEl.innerHTML = '<span class="err">' + err + '</span>'; }
+      btn.disabled = false; btn.textContent = 'Convert & Download';
+    });
+  })();
+
+  // ============================ SCALE TO SIZE ============================ //
+  (function () {
+    const form = document.getElementById('scaleForm');
+    const fileInput = document.getElementById('scaleFile');
+    const drop = document.getElementById('scaleDrop');
+    const fname = document.getElementById('scaleFname');
+    const modeSel = document.getElementById('scaleMode');
+    const inspectBtn = document.getElementById('scaleInspect');
+    const processBtn = document.getElementById('scaleProcess');
+    const statusEl = document.getElementById('scaleStatus');
+
+    function syncMode() {
+      const target = modeSel.value === 'target';
+      form.querySelectorAll('.scale-target').forEach(el => el.style.display = target ? '' : 'none');
+      form.querySelectorAll('.scale-percent').forEach(el => el.style.display = target ? 'none' : '');
+    }
+    modeSel.addEventListener('change', syncMode);
+    syncMode();
+
+    wireDrop(drop, fileInput, f => {
+      fname.textContent = f.name + '  (' + (f.size / 1048576).toFixed(1) + ' MB)';
+      inspectBtn.disabled = false;
+      processBtn.disabled = false;
+      statusEl.innerHTML = '';
+    });
+
+    inspectBtn.addEventListener('click', async () => {
+      if (!fileInput.files[0]) return;
+      statusEl.innerHTML = 'Inspecting…';
+      const fd = new FormData(form);
+      try {
+        const r = await fetch('/scale/inspect', { method: 'POST', body: fd });
+        const j = await r.json();
+        if (!r.ok) { statusEl.innerHTML = '<span class="err">' + j.error + '</span>'; return; }
+        let rows = j.pages.map(p =>
+          `<tr><td>${p.page}</td><td><span class="tag">${p.scale_pct}</span></td>` +
+          `<td>${p.trim_w_mm} × ${p.trim_h_mm} mm</td>` +
+          `<td>${p.out_w_mm} × ${p.out_h_mm} mm</td></tr>`).join('');
+        let warn = j.warnings.length ? '<div class="warn">⚠ ' + j.warnings.join('<br>⚠ ') + '</div>' : '';
+        statusEl.innerHTML =
+          `<div>Scaling <b>${j.output_page_count}</b> page(s).</div>` +
+          `<table><tr><th>Page</th><th>Scale</th><th>Trim size</th><th>New size</th></tr>${rows}</table>${warn}`;
+      } catch (err) { statusEl.innerHTML = '<span class="err">' + err + '</span>'; }
+    });
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!fileInput.files[0]) return;
+      processBtn.disabled = true; processBtn.textContent = 'Processing…';
+      statusEl.innerHTML = 'Scaling and preparing your download…';
+      const fd = new FormData(form);
+      try {
+        const r = await fetch('/scale/process', { method: 'POST', body: fd });
+        if (!r.ok) {
+          const j = await r.json().catch(() => ({ error: 'Unknown error' }));
+          statusEl.innerHTML = '<span class="err">' + (j.error || 'Failed') + '</span>';
+        } else {
+          const blob = await r.blob();
+          const cd = r.headers.get('Content-Disposition') || '';
+          const m = cd.match(/filename="?([^"]+)"?/);
+          const name = m ? m[1] : 'output_scaled.pdf';
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a'); a.href = url; a.download = name; a.click();
+          URL.revokeObjectURL(url);
+          statusEl.innerHTML = '✅ Done — your download (<b>' + name + '</b>) should have started.';
+        }
+      } catch (err) { statusEl.innerHTML = '<span class="err">' + err + '</span>'; }
+      processBtn.disabled = false; processBtn.textContent = 'Scale & Download';
+    });
+  })();
+
+  // ============================= SEPARATIONS ============================= //
+  (function () {
+    const fileInput = document.getElementById('sepFile');
+    const drop = document.getElementById('sepDrop');
+    const fname = document.getElementById('sepFname');
+    const openBtn = document.getElementById('sepOpen');
+    const errorBox = document.getElementById('sepError');
+    const uploadCard = document.getElementById('sepUpload');
+    const review = document.getElementById('sepReview');
+    const reviewName = document.getElementById('sepReviewName');
+    const pageNum = document.getElementById('sepPageNum');
+    const pageCount = document.getElementById('sepPageCount');
+    const allLink = document.getElementById('sepAll');
+    const grid = document.getElementById('sepGrid');
+
+    let token = null, plates = [];
+
+    function showError(msg) {
+      errorBox.textContent = msg; errorBox.style.display = msg ? 'block' : 'none';
+    }
+    function reset() {
+      token = null; plates = []; fileInput.value = '';
+      fname.textContent = ''; openBtn.disabled = true; showError('');
+      grid.innerHTML = ''; uploadCard.style.display = ''; review.style.display = 'none';
+    }
+    function plateUrl(p, download) {
+      // Preview is a raster PNG thumbnail (shown inline); the download is the
+      // real vector plate PDF (whole document, that ink only).
+      const dlPart = download ? '&fmt=pdf' : '';
+      return `/sep/plate?token=${token}&page=${pageNum.value}&plate=${encodeURIComponent(p.id)}` +
+        `${dlPart}&v=${Date.now()}`;
+    }
+    function renderGrid() {
+      grid.innerHTML = '';
+      plates.forEach(p => {
+        const tile = document.createElement('figure');
+        tile.className = 'plate' + (p.kind === 'spot' ? ' spot' : '');
+        const img = document.createElement('img');
+        img.alt = p.label; img.loading = 'lazy'; img.src = plateUrl(p, false);
+        const cap = document.createElement('figcaption');
+        const name = document.createElement('span');
+        name.textContent = p.label + (p.kind === 'spot' ? ' (spot)' : '');
+        const a = document.createElement('a');
+        a.href = plateUrl(p, true); a.textContent = 'PDF'; a.className = 'dl';
+        cap.appendChild(name); cap.appendChild(a);
+        tile.appendChild(img); tile.appendChild(cap);
+        grid.appendChild(tile);
+      });
+      allLink.href = `/sep/all/${token}`;
+    }
+
+    wireDrop(drop, fileInput, f => { fname.textContent = f.name; openBtn.disabled = false; });
+
+    openBtn.addEventListener('click', async () => {
+      if (!fileInput.files[0]) return;
+      showError(''); openBtn.disabled = true; openBtn.textContent = 'Reading PDF…';
+      const fd = new FormData(); fd.append('pdf', fileInput.files[0]);
+      try {
+        const r = await fetch('/sep/upload', { method: 'POST', body: fd });
+        const j = await r.json();
+        if (!r.ok) { showError(j.error || 'Upload failed.'); return; }
+        token = j.token; plates = j.plates;
+        reviewName.textContent = j.name;
+        pageCount.textContent = j.page_count;
+        pageNum.value = 1; pageNum.max = j.page_count;
+        uploadCard.style.display = 'none'; review.style.display = '';
+        renderGrid();
+      } catch (err) { showError(String(err)); }
+      finally { openBtn.textContent = 'Open PDF'; openBtn.disabled = false; }
+    });
+
+    pageNum.addEventListener('change', () => { if (token) renderGrid(); });
+    document.getElementById('sepStartOver').addEventListener('click', e => { e.preventDefault(); reset(); });
+  })();
+  </script>
+</body>
+</html>
