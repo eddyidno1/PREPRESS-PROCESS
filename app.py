@@ -46,9 +46,11 @@ import skill_bridge
 import preflight
 import to_cmyk
 import separations
+import artsize
 from split_engine import Options, inspect, split_pdf
 from bleed_engine import Options as BleedOptions, inspect as bleed_inspect, add_bleed
 from scale_engine import Options as ScaleOptions, inspect as scale_inspect, scale_pdf
+import pagesplit
 
 # Order matters for the picker / download tag.
 CMYK_CHANNELS = [("C", "Cyan"), ("M", "Magenta"), ("Y", "Yellow"), ("K", "Black")]
@@ -460,6 +462,101 @@ def split_process():
 
 
 # --------------------------------------------------------------------------- #
+# Split-in-half tool (A4 -> 2×A5) — JSON inspect + blob download
+# --------------------------------------------------------------------------- #
+
+def _half_opts_from_form(form) -> "pagesplit.Options":
+    """Build the split Options from the form's cut direction and bleed mode.
+
+    bleed_mode:
+      "none"   -> cut the whole sheet in half, keep each half exactly as-is
+                  (for artwork that already has its bleed and marks baked in);
+      "keep"   -> cut on trim, carry the source's real bleed, add crop marks;
+      "mirror" -> cut on trim, add mirrored bleed + marks;
+      "smart"  -> cut on trim, add content-aware bleed + marks.
+    """
+    d = form.get("direction", "auto")
+    if d not in ("auto", "vertical", "horizontal"):
+        d = "auto"
+    mode = form.get("bleed_mode", "none")
+    if mode not in ("none", "keep", "mirror", "smart"):
+        mode = "none"
+    try:
+        bmm = float(form.get("bleed_mm", "5") or 5)
+    except (TypeError, ValueError):
+        bmm = 5.0
+    return pagesplit.Options(
+        direction=d,
+        split_on="media" if mode == "none" else "trim",
+        pull_bleed=(mode == "keep"),
+        bleed_mm=bmm,
+    )
+
+
+@flask_app.route("/half/inspect", methods=["POST"])
+def half_inspect_route():
+    """Return a JSON summary: each page's size, cut direction and half size."""
+    f = request.files.get("file")
+    if not f:
+        return jsonify(error="No file uploaded."), 400
+    try:
+        data = f.read()
+        opts = _half_opts_from_form(request.form)
+        with pikepdf.open(io.BytesIO(data)) as pdf:
+            rep = pagesplit.inspect(pdf, opts)
+        return jsonify(
+            output_page_count=rep.output_page_count,
+            warnings=rep.warnings,
+            pages=[
+                {
+                    "page": p.index + 1,
+                    "w_mm": p.w_mm,
+                    "h_mm": p.h_mm,
+                    "half_w_mm": p.half_w_mm,
+                    "half_h_mm": p.half_h_mm,
+                    "direction": p.direction,
+                }
+                for p in rep.pages
+            ],
+        )
+    except Exception as exc:  # noqa: BLE001
+        traceback.print_exc()
+        return jsonify(error=f"Could not read PDF: {exc}"), 400
+
+
+@flask_app.route("/half/process", methods=["POST"])
+def half_process_route():
+    """Cut every page in half, then (by default) add 5 mm bleed + crop marks to
+    each half, and return the result as a download."""
+    f = request.files.get("file")
+    if not f:
+        return jsonify(error="No file uploaded."), 400
+    try:
+        data = f.read()
+        opts = _half_opts_from_form(request.form)
+        mode = request.form.get("bleed_mode", "none")
+        out_bytes, _rep = pagesplit.split_in_half(data, opts)
+        # mode "none" keeps each half exactly as-is (nothing added). Otherwise the
+        # bleed engine stamps crop marks; "keep" halves already carry real bleed so
+        # it only adds marks, while "mirror"/"smart" halves also get generated bleed.
+        if mode in ("keep", "mirror", "smart"):
+            bopts = _bleed_opts_from_form(request.form)
+            bopts.fill_mode = "smart" if mode == "smart" else "mirror"
+            out_bytes, _brep = add_bleed(out_bytes, bopts)
+    except Exception as exc:  # noqa: BLE001
+        traceback.print_exc()
+        return jsonify(error=f"Processing failed: {exc}"), 400
+
+    base = os.path.splitext(os.path.basename(f.filename or "output.pdf"))[0]
+    return send_file(
+        io.BytesIO(out_bytes),
+        mimetype="application/pdf",
+        as_attachment=True,
+        download_name=f"{base}_halves.pdf",
+    )
+
+
+# --------------------------------------------------------------------------- #
 # Bleed tool (Add Bleed) — JSON inspect + blob download
 # --------------------------------------------------------------------------- #
 
@@ -758,6 +855,26 @@ def sep_all(token):
     except Exception as exc:  # noqa: BLE001
         traceback.print_exc()
         return jsonify(error=f"Could not build the download: {exc}"), 400
+
+
+# --------------------------------------------------------------------------- #
+# Artwork Size — report trim size (from crop marks) or page size
+# --------------------------------------------------------------------------- #
+
+@flask_app.route("/artsize/run", methods=["POST"])
+def artsize_run():
+    """Report each page's artwork size: the trim size from its crop marks (inner
+    marks when doubled), or the page size when there are no marks."""
+    f = request.files.get("file")
+    if not f:
+        return jsonify(error="No file uploaded."), 400
+    try:
+        data = f.read()
+        report = artsize.measure(data)
+    except Exception as exc:  # noqa: BLE001
+        traceback.print_exc()
+        return jsonify(error=f"Could not read PDF: {exc}"), 400
+    return jsonify(report)
 
 
 # --------------------------------------------------------------------------- #

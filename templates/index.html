@@ -14,8 +14,10 @@
     <div class="tabs" role="tablist">
       <button class="tab active" data-tab="spot" role="tab">Remove Colors</button>
       <button class="tab" data-tab="split" role="tab">Split Booklet</button>
+      <button class="tab" data-tab="half" role="tab">Split in Half</button>
       <button class="tab" data-tab="bleed" role="tab">Add Bleed</button>
       <button class="tab" data-tab="preflight" role="tab">Preflight</button>
+      <button class="tab" data-tab="artsize" role="tab">Artwork Size</button>
       <button class="tab" data-tab="cmyk" role="tab">RGB → CMYK</button>
       <button class="tab" data-tab="scale" role="tab">Scale to Size</button>
       <button class="tab" data-tab="sep" role="tab">Separations</button>
@@ -171,6 +173,97 @@
       </form>
     </section>
 
+    <!-- ============================= SPLIT IN HALF =========================== -->
+    <section id="panel-half" class="panel">
+      <p class="sub">Cut every page in half — turning one sheet into two (e.g. an A4 spread into
+        two A5 pages). By default it just splits the sheet and keeps each half exactly as-is, so
+        artwork that already has bleed and crop marks stays intact (nothing doubled) — and it reads
+        those crop marks to set each half's real TrimBox/BleedBox, so Acrobat reports the correct
+        page size. Or choose an "add" mode to cut on the trim and apply fresh 5 mm bleed + marks.
+        Unlike Split Booklet this needs no cover/spread structure; vector/CMYK is preserved.</p>
+
+      <form id="halfForm">
+        <div class="card">
+          <label class="drop" id="halfDrop" for="halfFile">
+            <strong>Drop a PDF here</strong>
+            <span>or click to choose a file</span>
+            <em id="halfFname"></em>
+          </label>
+          <input type="file" id="halfFile" name="file" accept="application/pdf,.pdf" hidden>
+
+          <div class="grid">
+            <div>
+              <label class="fld">Cut direction</label>
+              <select name="direction">
+                <option value="auto">Auto — cut the longer side (A4 → A5)</option>
+                <option value="vertical">Vertical — left | right</option>
+                <option value="horizontal">Horizontal — top | bottom</option>
+              </select>
+            </div>
+          </div>
+          <div class="hint">Auto cuts the longer side, so a landscape spread splits left/right and
+            a portrait page splits top/bottom — either way A4 becomes two A5. The halves come out
+            in reading order (left-then-right, or top-then-bottom).</div>
+
+          <div class="grid" style="margin-top:14px;">
+            <div>
+              <label class="fld">Bleed &amp; trim marks</label>
+              <select name="bleed_mode" id="halfMode">
+                <option value="none">Keep original — just split (add nothing)</option>
+                <option value="keep">Cut on trim, keep real bleed + add marks</option>
+                <option value="mirror">Cut on trim, add mirrored bleed + marks</option>
+                <option value="smart">Cut on trim, add content-aware bleed + marks</option>
+              </select>
+            </div>
+          </div>
+
+          <details id="halfBleedOpts">
+            <summary>Bleed &amp; trim-mark options (for the "add" modes)</summary>
+            <div class="grid">
+              <div>
+                <label class="fld">Bleed (mm, all sides)</label>
+                <input type="number" name="bleed_mm" value="5" step="0.5" min="0">
+              </div>
+              <div>
+                <label class="fld">Mark length (mm)</label>
+                <input type="number" name="mark_length_mm" value="5" step="0.5" min="1">
+              </div>
+              <div>
+                <label class="fld">Mark offset from trim (mm)</label>
+                <input type="number" name="mark_gap_mm" value="2.5" step="0.5" min="0">
+              </div>
+              <div>
+                <label class="fld">Line width (pt)</label>
+                <input type="number" name="mark_line_width_pt" value="0.25" step="0.05" min="0.05">
+              </div>
+              <div>
+                <label class="fld">Mark color</label>
+                <select name="mark_color">
+                  <option value="registration">Registration (all plates)</option>
+                  <option value="black">Black only (K)</option>
+                </select>
+              </div>
+            </div>
+            <div class="hint"><b>Keep original — just split</b> (default) cuts the whole sheet in half
+              and leaves each half exactly as-is — use it when the artwork already has its bleed and
+              crop marks baked in (nothing is added, so marks aren't doubled). It also reads those
+              crop marks to set each half's TrimBox/BleedBox, so a reader reports the real page size;
+              if the marks can't be read it still splits, just without setting a TrimBox. The other
+              modes cut on the TrimBox and add fresh crop marks: <b>keep real bleed</b> carries the
+              file's own bleed across; <b>mirrored</b> / <b>content-aware</b> generate new bleed for
+              artwork that has none. The bleed size and mark settings below apply only to those "add"
+              modes.</div>
+          </details>
+
+          <div class="row">
+            <button type="button" class="ghost" id="halfInspect" disabled>Inspect</button>
+            <button type="submit" class="primary" id="halfProcess" disabled>Split &amp; Download</button>
+          </div>
+          <div id="halfStatus"></div>
+        </div>
+      </form>
+    </section>
+
     <!-- ============================== ADD BLEED ============================== -->
     <section id="panel-bleed" class="panel">
       <p class="sub">Add crop/trim marks to every page, plus a 5 mm bleed to artwork exported
@@ -254,6 +347,30 @@
             <button type="submit" class="primary" id="pfBtn" disabled>Run preflight</button>
           </div>
           <div id="pfStatus"></div>
+        </div>
+      </form>
+    </section>
+
+    <!-- ============================== ARTWORK SIZE ============================ -->
+    <section id="panel-artsize" class="panel">
+      <p class="sub">Check an artwork's real size. If the page has crop/trim marks (drawn as lines
+        or thin bars), it reports the trim size those marks define (the inner marks when they're
+        doubled with bleed marks); if there are no marks, it reports the page size. It also reports
+        the bleed — from bleed marks when present, otherwise estimated from how far the artwork
+        colour extends past the trim. Nothing is changed.</p>
+
+      <form id="asForm">
+        <div class="card">
+          <label class="drop" id="asDrop" for="asFile">
+            <strong>Drop a PDF here</strong>
+            <span>or click to choose a file</span>
+            <em id="asFname"></em>
+          </label>
+          <input type="file" id="asFile" name="file" accept="application/pdf,.pdf" hidden>
+          <div class="row">
+            <button type="submit" class="primary" id="asBtn" disabled>Check size</button>
+          </div>
+          <div id="asStatus"></div>
         </div>
       </form>
     </section>
@@ -646,6 +763,87 @@
     });
   })();
 
+  // ========================== SPLIT IN HALF ========================== //
+  (function () {
+    const form = document.getElementById('halfForm');
+    const fileInput = document.getElementById('halfFile');
+    const drop = document.getElementById('halfDrop');
+    const fname = document.getElementById('halfFname');
+    const inspectBtn = document.getElementById('halfInspect');
+    const processBtn = document.getElementById('halfProcess');
+    const statusEl = document.getElementById('halfStatus');
+    const modeSel = document.getElementById('halfMode');
+    const bleedOpts = document.getElementById('halfBleedOpts');
+
+    function syncMode() {
+      // The bleed/mark settings only matter for the "add" modes.
+      bleedOpts.style.display = modeSel.value === 'none' ? 'none' : '';
+    }
+    modeSel.addEventListener('change', syncMode);
+    syncMode();
+
+    wireDrop(drop, fileInput, f => {
+      fname.textContent = f.name + '  (' + (f.size / 1048576).toFixed(1) + ' MB)';
+      inspectBtn.disabled = false;
+      processBtn.disabled = false;
+      statusEl.innerHTML = '';
+    });
+
+    inspectBtn.addEventListener('click', async () => {
+      if (!fileInput.files[0]) return;
+      statusEl.innerHTML = 'Inspecting…';
+      const fd = new FormData(form);
+      try {
+        const r = await fetch('/half/inspect', { method: 'POST', body: fd });
+        const j = await r.json();
+        if (!r.ok) { statusEl.innerHTML = '<span class="err">' + j.error + '</span>'; return; }
+        const mode = modeSel.value;
+        const addBleed = mode !== 'none';
+        const b = parseFloat(form.querySelector('[name="bleed_mm"]').value) || 0;
+        const sizeHead = mode === 'none' ? 'Half sheet' : 'Trim half';
+        const finalHead = addBleed ? '<th>With bleed</th>' : '';
+        let rows = j.pages.map(p => {
+          const finalCell = addBleed
+            ? `<td>${(p.half_w_mm + 2 * b).toFixed(1)} × ${(p.half_h_mm + 2 * b).toFixed(1)} mm</td>` : '';
+          return `<tr><td>${p.page}</td><td><span class="tag">${p.direction === 'vertical' ? 'left | right' : 'top | bottom'}</span></td>` +
+            `<td>${p.w_mm} × ${p.h_mm} mm</td><td>${p.half_w_mm} × ${p.half_h_mm} mm</td>${finalCell}</tr>`;
+        }).join('');
+        let warn = j.warnings.length ? '<div class="warn">⚠ ' + j.warnings.join('<br>⚠ ') + '</div>' : '';
+        const note = mode === 'none'
+          ? ' Each half is kept exactly as-is (existing bleed/marks preserved, nothing added).'
+          : ` Each half is then given <b>${b} mm</b> bleed + fresh crop marks.`;
+        statusEl.innerHTML =
+          `<div>Each page is cut in half — output will have <b>${j.output_page_count}</b> pages.${note}</div>` +
+          `<table><tr><th>Page</th><th>Cut</th><th>${mode === 'none' ? 'Sheet' : 'Trim'} size</th><th>${sizeHead}</th>${finalHead}</tr>${rows}</table>${warn}`;
+      } catch (err) { statusEl.innerHTML = '<span class="err">' + err + '</span>'; }
+    });
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!fileInput.files[0]) return;
+      processBtn.disabled = true; processBtn.textContent = 'Processing…';
+      statusEl.innerHTML = 'Splitting and preparing your download…';
+      const fd = new FormData(form);
+      try {
+        const r = await fetch('/half/process', { method: 'POST', body: fd });
+        if (!r.ok) {
+          const j = await r.json().catch(() => ({ error: 'Unknown error' }));
+          statusEl.innerHTML = '<span class="err">' + (j.error || 'Failed') + '</span>';
+        } else {
+          const blob = await r.blob();
+          const cd = r.headers.get('Content-Disposition') || '';
+          const m = cd.match(/filename="?([^"]+)"?/);
+          const name = m ? m[1] : 'output_halves.pdf';
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a'); a.href = url; a.download = name; a.click();
+          URL.revokeObjectURL(url);
+          statusEl.innerHTML = '✅ Done — your download (<b>' + name + '</b>) should have started.';
+        }
+      } catch (err) { statusEl.innerHTML = '<span class="err">' + err + '</span>'; }
+      processBtn.disabled = false; processBtn.textContent = 'Split & Download';
+    });
+  })();
+
   // ========================== ADD BLEED ========================== //
   (function () {
     const form = document.getElementById('bleedForm');
@@ -746,6 +944,52 @@
         statusEl.innerHTML = head + '<div class="checks">' + rows + '</div>';
       } catch (err) { statusEl.innerHTML = '<span class="err">' + err + '</span>'; }
       btn.disabled = false; btn.textContent = 'Run preflight';
+    });
+  })();
+
+  // ============================ ARTWORK SIZE ============================ //
+  (function () {
+    const form = document.getElementById('asForm');
+    const fileInput = document.getElementById('asFile');
+    const drop = document.getElementById('asDrop');
+    const fname = document.getElementById('asFname');
+    const btn = document.getElementById('asBtn');
+    const statusEl = document.getElementById('asStatus');
+
+    wireDrop(drop, fileInput, f => {
+      fname.textContent = f.name + '  (' + (f.size / 1048576).toFixed(1) + ' MB)';
+      btn.disabled = false; statusEl.innerHTML = '';
+    });
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!fileInput.files[0]) return;
+      btn.disabled = true; btn.textContent = 'Checking…';
+      statusEl.innerHTML = 'Measuring…';
+      const fd = new FormData(); fd.append('file', fileInput.files[0]);
+      try {
+        const r = await fetch('/artsize/run', { method: 'POST', body: fd });
+        const j = await r.json();
+        if (!r.ok) { statusEl.innerHTML = '<span class="err">' + (j.error || 'Failed') + '</span>'; return; }
+        const rows = j.pages.map(p => {
+          const tag = p.has_marks
+            ? `<span class="tag has-bleed">crop marks</span>`
+            : `<span class="tag other">no marks</span>`;
+          const bleed = p.bleed_mm
+            ? `<b>${p.bleed_mm} mm</b> (${p.bleed_w_mm} × ${p.bleed_h_mm} mm)` +
+              `<div class="detail">${p.bleed_source}</div>`
+            : '—';
+          const pdftrim = p.pdf_trim_w_mm ? `${p.pdf_trim_w_mm} × ${p.pdf_trim_h_mm} mm` : '—';
+          return `<tr><td>${p.page}</td><td>${tag}</td>` +
+            `<td><b>${p.art_w_mm} × ${p.art_h_mm} mm</b><div class="detail">${p.source}</div></td>` +
+            `<td>${p.page_w_mm} × ${p.page_h_mm} mm</td>` +
+            `<td>${bleed}</td><td>${pdftrim}</td></tr>`;
+        }).join('');
+        statusEl.innerHTML =
+          `<table><tr><th>Page</th><th></th><th>Artwork size</th><th>Page size</th>` +
+          `<th>Bleed</th><th>PDF TrimBox</th></tr>${rows}</table>`;
+      } catch (err) { statusEl.innerHTML = '<span class="err">' + err + '</span>'; }
+      btn.disabled = false; btn.textContent = 'Check size';
     });
   })();
 
